@@ -71,7 +71,7 @@ set
   tr.stotalamount = DATEDIFF(day, tr.sdateoccurred, EOMONTH(tr.sdateoccurred)) *(tr.stotalamount / DAY(EOMONTH(tr.sdateoccurred))),
   tr.stranamount = DATEDIFF(
     day,
-    tr.sdateostccurred,
+    tr.sdateoccurred,
     EOMONTH(tr.sdateoccurred)
   ) *(tr.stranamount / DAY(EOMONTH(tr.sdateoccurred)))
 FROM
@@ -91,7 +91,6 @@ WHERE
    SELECT 1
    FROM trans td
    WHERE td.hperson = cr.htenant
-     AND td.hunit   = cr.hunit
      AND td.itype   = 7
      AND (
            td.snotes in (':Advance - 3 Mths. @ 50% Off', 
@@ -125,7 +124,12 @@ WHERE
   trmi.snotes = ':MoveIn - Rental Income'
   and DATEDIFF(day, tr.sdateoccurred, EOMONTH(tr.sdateoccurred)) <> 0
   AND cast(tr.sdateoccurred as date) = cast(getdate() as date)
-       AND (
+  AND NOT EXISTS (
+   SELECT 1
+   FROM trans td
+   WHERE td.hperson = cr.htenant
+     AND td.itype   = 7
+     AND (
            td.snotes in (':Advance - 3 Mths. @ 50% Off', 
                           ':Advance - Prepay 6 Mos 50% 7th', 
                           ':MoveIn - $1 First Month', 
@@ -137,7 +141,7 @@ WHERE
                           'Discount: $1 Pays 1st Month')
         OR td.hoffsetacct = 362
      )
-     AND CONVERT(DATE, td.sdateoccurred, 101) = CONVERT(DATE, tr.sdateoccurred, 101)
+     AND CONVERT(DATE, td.sdateoccurred, 101) = CONVERT(DATE, tr.sdateoccurred, 101))
 AND cr.htenant = @TenantID;
 
 
@@ -159,7 +163,12 @@ WHERE
   trmi.snotes = ':MoveIn - Rental Income'
   and DATEDIFF(day, tr.sdateoccurred, EOMONTH(tr.sdateoccurred)) <> 0
   AND cast(tr.sdateoccurred as date) = cast(getdate() as date)
-       AND (
+    AND NOT EXISTS (
+   SELECT 1
+   FROM trans td
+   WHERE td.hperson = cr.htenant
+     AND td.itype   = 7
+     AND (
            td.snotes in (':Advance - 3 Mths. @ 50% Off', 
                           ':Advance - Prepay 6 Mos 50% 7th', 
                           ':MoveIn - $1 First Month', 
@@ -171,7 +180,7 @@ WHERE
                           'Discount: $1 Pays 1st Month')
         OR td.hoffsetacct = 362
      )
-     AND CONVERT(DATE, td.sdateoccurred, 101) = CONVERT(DATE, tr.sdateoccurred, 101)
+     AND CONVERT(DATE, td.sdateoccurred, 101) = CONVERT(DATE, tr.sdateoccurred, 101) )   
   AND cs.htenant = @TenantID;
   
   
@@ -352,9 +361,28 @@ FROM
   AND cs.hTenant = t.hMyperson
   AND cs.hchargecode = 10
 WHERE
-  AND cast(cs.dtto as date) = CAST(EOMONTH(DATEADD(MONTH, 1, cs.dtfrom)) AS DATE)
+   cast(cs.dtto as date) = CAST(EOMONTH(DATEADD(MONTH, 1, cs.dtfrom)) AS DATE)
   AND DATEADD(DAY, -1, DATEADD(MONTH, 1, CONVERT(DATE, cs.dtfrom))) = getdate()
   AND day(cs.dtfrom) <> 1
+
+    AND NOT EXISTS (
+   SELECT 1
+   FROM trans td
+   WHERE td.hperson = cs.htenant
+     AND td.itype   = 7
+     AND (
+           td.snotes in (':Advance - 3 Mths. @ 50% Off', 
+                          ':Advance - Prepay 6 Mos 50% 7th', 
+                          ':MoveIn - $1 First Month', 
+                          ':MoveIn - $1 Pays 1st Month', 
+                          ':MoveIn - 1 Mth. @ 50% Off', 
+                          ':MoveIn - 3 Mths. @ 50% Off', 
+                          ':MoveIn - 50% First Month', 
+                          ':MoveIn - 50% Three Months', 
+                          'Discount: $1 Pays 1st Month')
+        OR td.hoffsetacct = 362
+     )
+     AND CONVERT(DATE, td.sdateoccurred, 101) = CONVERT(DATE, cs.dtfrom, 101))
   AND cs.htenant = @TenantID;
 
 
@@ -513,9 +541,29 @@ FROM
   )*/
 WHERE
    DATEADD(DAY, -1, DATEADD(MONTH, 1, CONVERT(DATE, cr.dtfrom))) = getdate()
-   DATEADD(DAY, -1, DATEADD(MONTH, 1, CONVERT(DATE, cs.dtfrom))) = getdate()
+   AND DATEADD(DAY, -1, DATEADD(MONTH, 1, CONVERT(DATE, cs.dtfrom))) = getdate()
   AND day(cr.dtfrom) <> 1
   AND cast(cr.dtto as date) = CAST(EOMONTH(DATEADD(MONTH, 1, cr.dtfrom)) AS DATE)
+
+      AND NOT EXISTS (
+   SELECT 1
+   FROM trans td
+   WHERE td.hperson = cr.htenant
+     AND td.itype   = 7
+     AND (
+           td.snotes in (':Advance - 3 Mths. @ 50% Off', 
+                          ':Advance - Prepay 6 Mos 50% 7th', 
+                          ':MoveIn - $1 First Month', 
+                          ':MoveIn - $1 Pays 1st Month', 
+                          ':MoveIn - 1 Mth. @ 50% Off', 
+                          ':MoveIn - 3 Mths. @ 50% Off', 
+                          ':MoveIn - 50% First Month', 
+                          ':MoveIn - 50% Three Months', 
+                          'Discount: $1 Pays 1st Month')
+        OR td.hoffsetacct = 362
+     )
+     AND CONVERT(DATE, td.sdateoccurred, 101) = CONVERT(DATE, cr.dtfrom, 101))
+
   AND cr.htenant = @TenantID;
   
   END
