@@ -1,0 +1,478 @@
+//notes 
+	Copyright (c) 2025 by Yardi Systems, Inc.
+	Name
+		sp_PSC_ANNtoFOMBilling.pkg
+	Description
+    For all mid-month move-ins 
+    Step 1: Update 2nd month charge to end on the last day of the month and prorate the amount and end rent charge 
+    Step 2: Create a new charge starting first of month with no end date, due on the 1st 
+
+    Affected charges: recurring ones, Rental Income and Protection Plan
+
+    Procedure will run on the day the 2nd billing charge is created : AND cast(tr.sdateoccurred as date) = cast(getdate() as date)
+
+	Notes
+		Package is for SQL Server and client specific. 
+	Client 
+    100070122
+    Canadian Mini Warehouse Properties Company
+		
+	Created
+		09/02/2025 by Beril Pehlivan  - Case# 16984760
+
+
+
+select  DATEDIFF(day, tr.sdateoccurred, EOMONTH(tr.sdateoccurred)),
+DAY(EOMONTH(tr.sdateoccurred))
+from camrule cr
+INNER JOIN camrule crmi 
+    ON crmi.htenant = cr.htenant 
+   AND cr.hunit = crmi.hunit 
+INNER JOIN trans trmi 
+    ON trmi.hperson = crmi.htenant 
+   AND trmi.hunit = crmi.hunit 
+INNER JOIN trans tr 
+    ON tr.hperson = trmi.hperson 
+   AND tr.hperson = cr.htenant 
+   AND tr.hunit = cr.hunit AND CONVERT(DATE, trmi.sotherdate3, 101) = CONVERT(DATE, tr.sdateoccurred, 101)
+WHERE trmi.snotes = ':MoveIn - Rental Income'
+  AND CONVERT(DATE, trmi.sdateoccurred, 101) = CONVERT(DATE, cr.dtfrom, 101)
+ AND CONVERT(DATE, trmi.sotherdate3, 101) = CONVERT(DATE, tr.sdateoccurred, 101)
+ and DATEDIFF(day, tr.sdateoccurred, EOMONTH(tr.sdateoccurred)) <> 0
+
+//end notes 
+
+
+//sql
+IF EXISTS(
+  SELECT 1  FROM sysobjects
+  WHERE  NAME = 'sp_PSC_ANNtoFOMBilling'
+) 
+
+DROP PROCEDURE sp_PSC_ANNtoFOMBilling
+GO
+
+
+CREATE PROCEDURE sp_PSC_ANNtoFOMBilling 
+@TenantID NUMERIC(18, 0),
+  @UnitID NUMERIC 
+  
+  
+  AS BEGIN
+SET NOCOUNT ON;
+
+
+
+  /* Step 1 - Prorate Billing #2 and End Mid-Month rent charge on end of month */
+
+update tr
+set
+  tr.sotherdate3 = EOMONTH(tr.sdateoccurred),
+  tr.stotalamount = DATEDIFF(day, tr.sdateoccurred, EOMONTH(tr.sdateoccurred)) *(tr.stotalamount / DAY(EOMONTH(tr.sdateoccurred))),
+  tr.stranamount = DATEDIFF(
+    day,
+    tr.sdateostccurred,
+    EOMONTH(tr.sdateoccurred)
+  ) *(tr.stranamount / DAY(EOMONTH(tr.sdateoccurred)))
+FROM
+  camrule cr
+  INNER JOIN trans trmi ON trmi.hperson = cr.htenant
+  AND CONVERT(DATE, trmi.sdateoccurred, 101) = CONVERT(DATE, cr.dtfrom, 101)
+  INNER JOIN trans tr
+  /* 2nd billing charge */
+  ON tr.hperson = trmi.hperson
+  AND tr.hperson = cr.htenant
+  AND CONVERT(DATE, trmi.sotherdate3, 101) = CONVERT(DATE, tr.sdateoccurred, 101)
+WHERE
+  trmi.snotes = ':MoveIn - Rental Income'
+  and DATEDIFF(day, tr.sdateoccurred, EOMONTH(tr.sdateoccurred)) <> 0
+  AND cast(tr.sdateoccurred as date) = cast(getdate() as date)
+
+
+
+update cr
+set
+  cr.dtto = EOMONTH(tr.sdateoccurred)
+FROM
+  camrule cr
+  INNER JOIN trans trmi ON trmi.hperson = cr.htenant
+  AND CONVERT(DATE, trmi.sdateoccurred, 101) = CONVERT(DATE, cr.dtfrom, 101)
+  INNER JOIN trans tr ON tr.hperson = trmi.hperson
+  AND tr.hperson = cr.htenant
+  AND CONVERT(DATE, trmi.sotherdate3, 101) = CONVERT(DATE, tr.sdateoccurred, 101)
+  AND CONVERT(DATE, trmi.sotherdate3, 101) = CONVERT(DATE, tr.sdateoccurred, 101)
+WHERE
+  trmi.snotes = ':MoveIn - Rental Income'
+  and DATEDIFF(day, tr.sdateoccurred, EOMONTH(tr.sdateoccurred)) <> 0
+  AND cast(tr.sdateoccurred as date) = cast(getdate() as date)
+
+
+
+update cs
+set
+  cs.dtto = EOMONTH(tr.sdateoccurred)
+FROM
+  tenant t
+  INNER JOIN commamendments cm ON cm.htenant = t.hmyperson
+  INNER JOIN commschedule cs ON cs.hAmendment = cm.hmy
+  AND cs.hTenant = t.hMyperson --AND cs.hchargecode = 10
+  INNER JOIN camrule cr ON cr.hschedule = cs.hmy
+  INNER JOIN trans trmi ON trmi.hperson = cr.htenant
+  AND CONVERT(DATE, trmi.sdateoccurred, 101) = CONVERT(DATE, cr.dtfrom, 101)
+  INNER JOIN trans tr ON tr.hperson = trmi.hperson
+  AND tr.hperson = cr.htenant
+  AND CONVERT(DATE, trmi.sotherdate3, 101) = CONVERT(DATE, tr.sdateoccurred, 101)
+WHERE
+  trmi.snotes = ':MoveIn - Rental Income'
+  and DATEDIFF(day, tr.sdateoccurred, EOMONTH(tr.sdateoccurred)) <> 0
+  AND cast(tr.sdateoccurred as date) = cast(getdate() as date)
+  
+  
+  
+  
+  
+  /* Step 2 - insert FOM charge */
+
+INSERT INTO
+  commschedule (
+    htenant,
+    hamendment,
+    dtfrom,
+    dtto,
+    hchargecode,
+    hamendmentinactive,
+    itype,
+    cFixedOffset,
+    hEstimateCharge,
+    hMiscCharge,
+    hTrueUpCharge,
+    iAuditedReportDue,
+    iEOYMonth,
+    iFixedOffsetType,
+    iFrequencyCalculation,
+    iFrequencyReconciliation,
+    iFrequencyBreakPoint,
+    iSalesReportDueDays,
+    iFrequencySalesReport,
+    cBaseAmount,
+    dArea,
+    iCeilingType,
+    cCeilingAmount,
+    dAdminFeePercent,
+    bLocked,
+    hOriginal,
+    bModified,
+    bCumulative,
+    iCAPIncreaseBasis,
+    iCAPIncreaseOverYr,
+    dCAPIncreasePct,
+    dMin,
+    dMax,
+    iMonth,
+    cOffsetReduction,
+    bNaturalBreakpoint,
+    bEstate,
+    bExcludeRecoveryReconciliation,
+    hTaxChargecode,
+    dTaxRate,
+    iCapAppliesTo,
+    bDoNotCreateCharges,
+    cFloorAmount,
+    iFloorType,
+    iFloorAppliesTo,
+    iSalesEntryType,
+    iMonthBeginDay,
+    bIsSalesTaxAdmin,
+    bIsUnitRecovery,
+    dCalcRentStart,
+    iCalcRentStep,
+    dCalcRentIncrease,
+    iCalcIncreaseType,
+    bUseDailySales,
+    iRentInputMethod,
+    hBooking,
+    hParentGroup,
+    iPartialLeaseYear,
+    bHoldCredit,
+    iCapMinIncreaseType,
+    bLesserOfOffsetOROvg,
+    bRecovOvgOffset,
+    hIncreaseChargeCode,
+    bReconcile,
+    bUnitSales,
+    bBaseAmountCredit,
+    iFreeRentType,
+    iCalcRent,
+    bUseOccupancyDate,
+    dRecovOvgOffsetPercent,
+    bDoNotBlend,
+    iProration,
+    bAnchorDeduction,
+    bIsExcludeParentBaseYear,
+    bIsExcludeParentCap,
+    bIsFixedRecovery,
+    iSalesChargeDueDays,
+    hRate,
+    bMultiUnit,
+    hCMLChargesCalc
+  )
+
+SELECT
+  cs.htenant,
+  cs.hamendment,
+  /* CONVERT(DATETIME, ( Dateadd(day, 1, cs.dtto ) ), 101),*/
+  DATEADD(DAY, 1, cs.dtto),
+  NULL,
+  cs.hchargecode,
+  cs.hamendmentinactive,
+  cs.itype,
+  cs.cFixedOffset,
+  cs.hEstimateCharge,
+  cs.hMiscCharge,
+  cs.hTrueUpCharge,
+  cs.iAuditedReportDue,
+  cs.iEOYMonth,
+  cs.iFixedOffsetType,
+  cs.iFrequencyCalculation,
+  cs.iFrequencyReconciliation,
+  cs.iFrequencyBreakPoint,
+  cs.iSalesReportDueDays,
+  cs.iFrequencySalesReport,
+  cs.cBaseAmount,
+  cs.dArea,
+  cs.iCeilingType,
+  cs.cCeilingAmount,
+  cs.dAdminFeePercent,
+  cs.bLocked,
+  cs.hOriginal,
+  cs.bModified,
+  cs.bCumulative,
+  cs.iCAPIncreaseBasis,
+  cs.iCAPIncreaseOverYr,
+  cs.dCAPIncreasePct,
+  cs.dMin,
+  cs.dMax,
+  cs.iMonth,
+  cs.cOffsetReduction,
+  cs.bNaturalBreakpoint,
+  cs.bEstate,
+  cs.bExcludeRecoveryReconciliation,
+  cs.hTaxChargecode,
+  cs.dTaxRate,
+  cs.iCapAppliesTo,
+  cs.bDoNotCreateCharges,
+  cs.cFloorAmount,
+  cs.iFloorType,
+  cs.iFloorAppliesTo,
+  cs.iSalesEntryType,
+  cs.iMonthBeginDay,
+  cs.bIsSalesTaxAdmin,
+  cs.bIsUnitRecovery,
+  cs.dCalcRentStart,
+  cs.iCalcRentStep,
+  cs.dCalcRentIncrease,
+  cs.iCalcIncreaseType,
+  cs.bUseDailySales,
+  cs.iRentInputMethod,
+  cs.hBooking,
+  cs.hParentGroup,
+  cs.iPartialLeaseYear,
+  cs.bHoldCredit,
+  cs.iCapMinIncreaseType,
+  cs.bLesserOfOffsetOROvg,
+  cs.bRecovOvgOffset,
+  cs.hIncreaseChargeCode,
+  cs.bReconcile,
+  cs.bUnitSales,
+  cs.bBaseAmountCredit,
+  cs.iFreeRentType,
+  cs.iCalcRent,
+  cs.bUseOccupancyDate,
+  cs.dRecovOvgOffsetPercent,
+  cs.bDoNotBlend,
+  cs.iProration,
+  cs.bAnchorDeduction,
+  cs.bIsExcludeParentBaseYear,
+  cs.bIsExcludeParentCap,
+  cs.bIsFixedRecovery,
+  cs.iSalesChargeDueDays,
+  cs.hRate,
+  cs.bMultiUnit,
+  cs.hCMLChargesCalc
+FROM
+  tenant t
+  INNER JOIN commamendments cm ON cm.htenant = t.hmyperson
+  INNER JOIN commschedule cs ON cs.hAmendment = cm.hmy
+  AND cs.hTenant = t.hMyperson
+  AND cs.hchargecode = 10
+WHERE
+  AND cast(cs.dtto as date) = CAST(EOMONTH(DATEADD(MONTH, 1, cs.dtfrom)) AS DATE)
+  AND DATEADD(DAY, -1, DATEADD(MONTH, 1, CONVERT(DATE, cs.dtfrom))) = getdate()
+  AND day(cs.dtfrom) <> 1
+  AND cs.htenant = @TenantID;
+
+
+
+INSERT INTO
+  camrule (
+    hChargeCode,
+    hTenant,
+    dtFrom,
+    dtTo,
+    iEstimateType,
+    dEstimated,
+    iMinType,
+    iMaxType,
+    iType,
+    dTaxRate,
+    BaseRule,
+    GroupBP,
+    Cumulative,
+    Jan,
+    Feb,
+    Mar,
+    Apr,
+    May,
+    Jun,
+    Jul,
+    Aug,
+    Sep,
+    Oct,
+    Nov,
+    Dec,
+    Interest,
+    LateFee,
+    bAch,
+    iMaxPerMo,
+    iCtPerMo,
+    bHold,
+    iAmountPeriod,
+    hUnit,
+    iBillDay,
+    hTranType,
+    iInvIsDue,
+    iDueDay,
+    iDueDayAfterMethod,
+    hLeaseCurrency,
+    hCamCodePtr,
+    dLFFactor,
+    iTaxPointDay,
+    bPaymentSchedule,
+    bVatIsNotNetCurrency,
+    bCheckAnnually,
+    iLICorrection,
+    dArea,
+    dPricePerArea,
+    hCurExchRateType,
+    bRoundToWholeNumbers,
+    dLFAdditionalFee,
+    hAmendment,
+    dMonthlyAmount,
+    dtLastBilled,
+    iScheduleType,
+    hSchedule,
+    bLocked,
+    bLastDayOfperiod,
+    bRevisedBilling,
+    isqftcol,
+    bcc,
+    iNextIncreaseDue,
+    hForeignDb,
+    iCapMinIncreaseType
+  )
+
+SELECT
+  cr.hChargeCode,
+  cr.hTenant,
+  /* CONVERT(DATETIME, ( Dateadd(day, 1, cr.dtto) ), 101),*/
+  DATEADD(DAY, 1, cr.dtto),
+  NULL,
+  cr.IESTIMATETYPE,
+  cr.DESTIMATED,
+  cr.iMinType,
+  cr.iMaxType,
+  cr.iType,
+  cr.dTaxRate,
+  cr.BaseRule,
+  cr.GroupBP,
+  cr.Cumulative,
+  cr.Jan,
+  cr.Feb,
+  cr.Mar,
+  cr.Apr,
+  cr.May,
+  cr.Jun,
+  cr.Jul,
+  cr.Aug,
+  cr.Sep,
+  cr.Oct,
+  cr.Nov,
+  cr.Dec,
+  cr.Interest,
+  cr.LateFee,
+  cr.bAch,
+  cr.iMaxPerMO,
+  cr.iCTPerMO,
+  cr.bHold,
+  cr.iAmountPeriod,
+  cr.hUnit,
+  1,
+  cr.hTranType,
+  cr.iInvIsDue,
+  cr.iDueDay,
+  cr.iDueDayAfterMethod,
+  cr.hLeaseCurrency,
+  cr.hCamCodePtr,
+  cr.dLFFactor,
+  cr.iTaxPointDay,
+  cr.bPaymentSchedule,
+  cr.bVatIsNotNetCurrency,
+  cr.bCheckAnnually,
+  cr.iLICorrection,
+  cr.dArea,
+  cr.dPricePerArea,
+  cr.hCurExchRateType,
+  cr.bRoundToWholeNumbers,
+  cr.dLFAdditionalFee,
+  cr.hAmendment,
+  cr.dMonthlyAmount,
+  NULL,
+  cr.iScheduleType,
+  cs.hMy,
+  cr.bLocked,
+  cr.bLastDayOfperiod,
+  cr.bRevisedBilling,
+  cr.isqftcol,
+  cr.bcc,
+  cr.iNextIncreaseDue,
+  cr.hForeignDb,
+  cr.iCapMinIncreaseType
+FROM
+  tenant t
+  INNER JOIN commamendments cm ON cm.htenant = t.hmyperson
+  INNER JOIN camrule cr ON t.hmyperson = cr.htenant
+  AND cr.hAmendment = cm.hMy
+  AND cr.hChargeCode = 10
+  INNER JOIN CommSchedule cs ON cs.hTenant = t.hMyperson
+  AND cs.hAmendment = cr.hAmendment
+  AND cs.hChargeCode = cr.hChargeCode
+  /*AND cs.hmy IN (
+    Select
+      MAX(cs2.hmy)
+    from
+      commschedule cs2
+    where
+      cs2.htenant = t.hmyperson
+      AND cs2.hChargecode = 10
+  )*/
+WHERE
+   DATEADD(DAY, -1, DATEADD(MONTH, 1, CONVERT(DATE, cr.dtfrom))) = getdate()
+   DATEADD(DAY, -1, DATEADD(MONTH, 1, CONVERT(DATE, cs.dtfrom))) = getdate()
+  AND day(cr.dtfrom) <> 1
+  AND cast(cr.dtto as date) = CAST(EOMONTH(DATEADD(MONTH, 1, cr.dtfrom)) AS DATE)
+  AND cr.htenant = @TenantID;
+  
+  END
+
+
+//end sql 
